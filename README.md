@@ -1,30 +1,59 @@
 # Mahongwei Studio
 
-全栈 Web 应用平台，集技术博客、AI 智能对话和 RAG 知识库于一体。
+一个 **AI Agent 全栈实验平台**，包含两个落地项目：
+
+- **Mahongwei Studio 主站** — 技术博客 + AI 对话 + RAG 知识库的一体化 Web 平台
+- **AutoMind 智能车机助手** — 基于 LangGraph 多 Agent 编排的对话式车机助手
+
+两者共用同一套 Docker Compose 部署体系，全链路接入 Langfuse 可观测性。
 
 ## 功能特性
 
+### 主站
+
 - **技术博客** — Markdown 文章发布与阅读
 - **AI 对话** — 多模型智能对话（DeepSeek、通义千问等 OpenAI 兼容接口）
-- **RAG 知识库** — 上传文档（PDF/DOCX/TXT/MD/CSV/HTML）构建知识库，AI 自动检索相关内容进行问答
-- **Langfuse 可观测性** — LLM 调用追踪与分析
+- **RAG 知识库** — 上传文档（PDF/DOCX/TXT/MD/CSV/HTML）构建知识库，AI 自动检索相关内容进行问答，并支持接入 RAGFlow 企业级知识库
+
+### AutoMind 车机助手
+
+- **多 Agent 编排** — Supervisor 统一意图路由，下挂导航、车控、媒体、天气、提醒 5 个专业子 Agent
+- **实时导航** — 高德地图 MCP 工具接入，路径规划 / POI 搜索 / 路况查询，地图实时渲染路线
+- **Human-in-the-Loop** — 导航前交互式确认起点，高风险操作人工确认后才执行
+- **前端工具（Generative UI）** — Agent 通过 `update_map` / `select_origin` 等前端工具直接驱动 UI
+- **长期记忆** — 记住用户偏好（常用地点、称呼、待办），每轮对话动态注入上下文
+- **多轮会话恢复** — LangGraph Checkpointer 持久化，中断后可从断点续跑
 
 ## 技术栈
 
-| 层级 | 技术 |
-|------|------|
-| 前端 | React 18 + Vite 6 + TypeScript + Tailwind CSS 4 |
-| 后端 | Python FastAPI + OpenAI SDK |
-| 向量数据库 | Qdrant |
-| 文本嵌入 | SiliconFlow API (BAAI/bge-m3) |
-| 部署 | Docker Compose + Nginx + Let's Encrypt |
+| 层级 | 主站 | AutoMind |
+|------|------|----------|
+| 前端 | React 18 + Vite 6 + Tailwind CSS 4 | React + CopilotKit v2（AG-UI 协议） |
+| 中间层 | — | Express CopilotKit Runtime（协议转发） |
+| 后端 | FastAPI + OpenAI SDK | FastAPI + LangGraph Supervisor + CopilotKit Python SDK |
+| Agent 能力 | — | MCP（langchain-mcp-adapters）+ 长期记忆 + HITL |
+| 向量数据库 | Qdrant（bge-m3 Embedding） | RAGFlow 集成 |
+| 可观测性 | Langfuse | Langfuse V4 全链路追踪 |
+| 部署 | Docker Compose + Nginx + Let's Encrypt + frp 内网穿透 |
+
+## 未来亮点（Roadmap）
+
+- [ ] **语音交互** — 接入 ASR/TTS，实现车机场景全语音闭环（唤醒词 → 对话 → 播报）
+- [ ] **主动式 Agent** — 基于时间/位置/记忆的主动提醒（如"检测到晚高峰，建议提前 10 分钟出发"）
+- [ ] **Agent 评测体系** — 构建意图路由与工具调用的回归评测集，用 Langfuse 指标量化迭代效果
+- [ ] **多模态输入** — 支持拍照识景、图片问路等视觉理解场景
+- [ ] **统一工具注册中心** — MCP 工具 / 子 Agent / 前端工具的元数据统一登记、动态启停
+- [ ] **端侧小模型** — 意图路由降级到端侧轻量模型，降低延迟与调用成本
 
 ## 项目结构
 
 ```
-├── web/            # React 前端
-├── ai-server/      # Python AI 后端（FastAPI + RAG）
-├── vehicle-agent/  # 独立副项目：车载智能助手
+├── web/            # 主站 React 前端
+├── ai-server/      # 主站 AI 后端（FastAPI + RAG）
+├── vehicle-agent/  # AutoMind 车机助手
+│   ├── frontend/   #   React + CopilotKit 前端
+│   ├── runtime/    #   CopilotKit Runtime（Express）
+│   └── backend/    #   LangGraph Supervisor + MCP + 记忆
 ├── deploy/         # Docker 部署配置
 └── docs/           # 项目文档
 ```

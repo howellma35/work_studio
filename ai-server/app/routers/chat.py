@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 # ===== 每日对话次数限制（基于 IP，文件持久化，每天自动重置） =====
-DAILY_LIMIT = 5
+DAILY_LIMIT = int(os.getenv("DAILY_LIMIT", "50"))
 _limit_disabled = os.getenv("DAILY_LIMIT_DISABLED", "").lower() in ("1", "true", "yes")
 _usage_file = Path("./data/usage.json")
 

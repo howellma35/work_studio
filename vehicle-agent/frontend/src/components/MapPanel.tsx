@@ -267,20 +267,20 @@ export default function MapPanel({ mapState, amapKey, amapSecret }: MapPanelProp
             console.log("Driving 路线渲染成功（含路况颜色）");
           } else {
             console.warn("Driving 渲染失败，回退手动画线", status);
-            // 回退：手动画单色线
-            if (routeCoords.length > 1) {
-              const polyline = new AMap.Polyline({
-                path: routeCoords.map((c) => toLngLat(c, AMap)),
-                strokeColor: "#3b82f6",
-                strokeWeight: 6,
-                strokeOpacity: 0.9,
-                lineJoin: "round",
-                lineCap: "round",
-                showDir: true,
-              });
-              polyline.setMap(map);
-              polylineRef.current = polyline;
-            }
+            // 回退：优先用后端坐标，没有则生成两点间折线，保证路线始终可见
+            const fallbackCoords =
+              routeCoords.length > 1 ? routeCoords : generateRouteCoords(origin, destination);
+            const polyline = new AMap.Polyline({
+              path: fallbackCoords.map((c) => toLngLat(c, AMap)),
+              strokeColor: "#3b82f6",
+              strokeWeight: 6,
+              strokeOpacity: 0.9,
+              lineJoin: "round",
+              lineCap: "round",
+              showDir: true,
+            });
+            polyline.setMap(map);
+            polylineRef.current = polyline;
           }
         }
       );

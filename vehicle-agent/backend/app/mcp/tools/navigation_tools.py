@@ -73,8 +73,8 @@ async def _geocode(address: str, city: str = "") -> tuple[float, float] | None:
     Returns:
         (lat, lng) 坐标，失败返回 None
     """
-    # 先查预设映射
-    for key, coord in _PRESET_LOCATIONS.items():
+    # 先查预设映射（按 key 长度降序，避免"机场"先于"虹桥机场"命中）
+    for key, coord in sorted(_PRESET_LOCATIONS.items(), key=lambda kv: len(kv[0]), reverse=True):
         if key in address or address in key:
             return coord
 

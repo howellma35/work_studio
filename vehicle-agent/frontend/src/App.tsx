@@ -19,7 +19,7 @@ import AgentToolCard from "./components/AgentToolCard";
 import "@copilotkit/react-ui/v2/styles.css";
 
 // ===== 每日对话次数管理 =====
-const VEHICLE_DAILY_LIMIT = 5;
+const VEHICLE_DAILY_LIMIT = 50;
 
 function getVehicleTodayKey() {
   return `vehicle_chat_count_${new Date().toISOString().slice(0, 10)}`;

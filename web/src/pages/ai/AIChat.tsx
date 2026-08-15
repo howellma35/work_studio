@@ -26,7 +26,7 @@ interface Conversation {
 }
 
 const STORAGE_KEY = 'ai_conversations';
-const DAILY_LIMIT = 5;
+const DAILY_LIMIT = 50;
 
 function loadConversations(): Conversation[] {
   try {

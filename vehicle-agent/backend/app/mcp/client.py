@@ -8,6 +8,7 @@ MCP Client 集成
 3. 调用 get_tools() 获取所有可用工具
 4. 将工具分配给对应子Agent
 """
+import os
 import sys
 from pathlib import Path
 
@@ -40,11 +41,14 @@ async def load_mcp_tools() -> list[BaseTool]:
         }
     else:
         # stdio 模式：启动本地 MCP Server 子进程
+        # 注意：MCP SDK 默认会过滤子进程环境变量（get_default_environment），
+        # 必须显式传递 os.environ，否则 AMAP_API_KEY 等配置在子进程中为空
         server_config = {
             "vehicle": {
                 "command": sys.executable,  # 当前 Python 解释器
                 "args": ["-m", "app.mcp.server"],
                 "transport": "stdio",
+                "env": dict(os.environ),
             }
         }
 
