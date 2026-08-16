@@ -69,6 +69,9 @@ async def init_mock_knowledge() -> None:
             )
             logger.info(f"文档已导入: {display_name} → {ds_name} (doc_id: {doc_id})")
 
+            # 触发解析（切片+向量化），否则文档不可检索
+            ragflow_client.parse_documents(ds_id, [doc_id])
+
         except Exception as e:
             logger.warning(f"知识库 {ds_name} 创建/导入失败: {e}")
 

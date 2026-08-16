@@ -87,9 +87,13 @@ class MemoryReflectionService:
             logger.debug("[记忆反思] 对话摘要太短，跳过反思")
             return {"implicit_preferences": [], "conflicts": [], "profile_updates": {}, "reminders_to_create": []}
 
-        reflection_input = REFLECTION_PROMPT.format(
-            conversation_summary=conversation_summary,
-            current_profile=json.dumps(current_profile, ensure_ascii=False) if current_profile else "{}",
+        # 注意：prompt 内含 JSON 示例的字面花括号，不能用 .format()（会把示例当占位符报 KeyError），
+        # 用 replace 替换两个真正的占位符
+        reflection_input = REFLECTION_PROMPT.replace(
+            "{conversation_summary}", conversation_summary
+        ).replace(
+            "{current_profile}",
+            json.dumps(current_profile, ensure_ascii=False) if current_profile else "{}",
         )
 
         try:
@@ -103,17 +107,23 @@ class MemoryReflectionService:
                 logger.info(f"[记忆反思] 档案更新: {parsed['profile_updates']}")
 
             for reminder in parsed.get("reminders_to_create", []):
-                remind_at = reminder.get("remind_at", "下次启动时")
-                memory_manager.add_reminder(user_id, reminder["content"], remind_at)
-                logger.info(f"[记忆反思] 提醒创建: {reminder['content']}")
+                content = reminder.get("content") if isinstance(reminder, dict) else str(reminder)
+                if not content:
+                    continue
+                remind_at = reminder.get("remind_at", "下次启动时") if isinstance(reminder, dict) else "下次启动时"
+                memory_manager.add_reminder(user_id, content, remind_at)
+                logger.info(f"[记忆反思] 提醒创建: {content}")
 
             # 隐含偏好存入向量记忆
             for pref in parsed.get("implicit_preferences", []):
+                if not isinstance(pref, dict):
+                    continue
+                preference = pref.get("preference") or pref.get("content") or ""
                 confidence = pref.get("confidence", 0.5)
-                if confidence >= 0.6:
+                if preference and confidence >= 0.6:
                     memory_manager.long_term.save_preference(
                         user_id,
-                        pref["preference"],
+                        preference,
                         metadata={"evidence": pref.get("evidence", ""), "confidence": str(confidence)},
                     )
 

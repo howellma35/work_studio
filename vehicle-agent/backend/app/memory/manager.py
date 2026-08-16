@@ -53,14 +53,16 @@ class MemoryManager:
 
     def get_combined_context(self, user_id: str, query: str, session_id: str = "") -> dict:
         """
-        获取合并记忆上下文（本地 + RAGFlow 跨会话记忆）
+        获取合并记忆上下文（本地 + 跨会话记忆）
 
-        在 RAGFlow 不可用时降级为 get_context()
+        在记忆服务不可用时降级为 get_context()。
+        v2.0 注：supervisor 已改为通过 recall_memory 工具按需召回，
+        本方法仅保留给需要一次性拿全量上下文的场景（如调试/评估）。
 
         Args:
             user_id: 用户标识
             query: 当前用户输入
-            session_id: 当前会话 ID（用于 RAGFlow 记忆关联）
+            session_id: 当前会话 ID
 
         Returns:
             包含 preferences / profile / reminders / shared_memory 的上下文字典
@@ -68,11 +70,12 @@ class MemoryManager:
         # 先获取本地记忆
         context = self.get_context(user_id, query)
 
-        # 如果 RAGFlow 可用，叠加跨会话记忆
+        # 如果跨会话记忆可用，叠加召回结果
         if self._ragflow_available:
             try:
-                from app.ragflow.memory_service import memory_service
+                from app.memory.base import get_memory_service
 
+                memory_service = get_memory_service()
                 if memory_service.available:
                     shared_memory = memory_service.recall(query, top_n=3)
                     context["shared_memory"] = shared_memory
@@ -81,7 +84,7 @@ class MemoryManager:
                         f"跨会话记忆={len(shared_memory)}"
                     )
             except Exception as e:
-                logger.warning(f"RAGFlow 记忆合并失败，降级为本地模式: {e}")
+                logger.warning(f"跨会话记忆合并失败，降级为本地模式: {e}")
 
         return context
 

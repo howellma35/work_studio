@@ -23,12 +23,14 @@ from loguru import logger
 
 from app.agents.knowledge_agent import create_knowledge_agent
 from app.agents.media_agent import create_media_agent
+from app.agents.memory_tools import recall_memory
 from app.agents.navigation_agent import create_navigation_agent
 from app.agents.reminder_agent import create_reminder_agent
 from app.agents.safety_guardrails import generate_safety_prompt
 from app.agents.vehicle_agent import create_vehicle_agent
 from app.agents.weather_agent import create_weather_agent
 from app.config import settings
+from app.graph.memory_middleware import MemoryExtractionMiddleware
 from app.graph.routing import ROUTING_DESCRIPTION
 from app.graph.scene_classifier import classify_scene
 from app.graph.scene_config import DrivingScene, get_scene_config, get_scene_display, get_scene_prompt
@@ -64,24 +66,20 @@ SUPERVISOR_PROMPT = """\
 - 若是 POI 搜索，navigation_agent 返回 `POI_DATA: {{...}}`，调用 update_map(action="search_poi", pois=[...])
 - 最后只说一句话，例如："已为你规划从家到陆家嘴的路线，约 8 公里、25 分钟。"
 
-## 知识库检索判断（重要）
-- 当用户问题涉及**知识性内容**（如保养、胎压、手册、保险、里程、故障处理、个人档案等），调用 knowledge_agent
-- 当用户问题涉及**操作性内容**（如导航、播放音乐、开空调、锁车等），不需要检索知识库，直接调用对应子Agent
-- 如果不确定是否需要检索知识库，可以先调用 knowledge_agent 试一下
+## 知识检索与记忆召回（由你自主决策，agentic RAG）
+- 当问题涉及**事实性/文档性内容**（保养、胎压、手册、保险、里程、故障处理等），调用 knowledge_agent 检索知识库
+- 当用户询问**自己相关的过去事件/经历/偏好**（今天/昨天/上次吃了什么、去过哪、说过什么、喜欢什么），**必须先调用 recall_memory 尝试召回**；只有召回结果为空时才可以说不知道，严禁未召回就直接回答"我不知道/没法知道"
+- 需要用户习惯/偏好来个性化回答时，也先调用 recall_memory
+- **操作性指令**（导航、播放音乐、开空调、锁车等）直接调用对应子Agent，无需检索
+- 不确定时可先调用 knowledge_agent 尝试；一次未命中可换关键词重试一次
 
 ## 用户偏好上下文（来自记忆系统）
 用户档案: {user_profile}
 召回偏好: {recalled_preferences}
 待办提醒: {pending_reminders}
 
-## 知识库检索结果（如适用）
-{knowledge_context}
-
-## 跨会话共享记忆
-{shared_memory}
-
 ## 知识引用规则
-1. 使用知识库信息时，在相关信息后附带"（来源：〈文档名〉）"
+1. 使用 knowledge_agent 返回的知识信息时，在相关信息后附带“（来源：〈文档名〉）”
 2. 知识库与自身判断矛盾时，优先知识库权威信息，并说明差异
 3. 不需要在每次回复都提及知识库，只在确实使用了KB信息时标注来源
 4. 如果知识库未返回结果，正常用自己的知识回答
@@ -97,23 +95,19 @@ SUPERVISOR_PROMPT = """\
 
 @dynamic_prompt
 def _build_prompt(request) -> str:
-    """动态构建 Supervisor 系统提示词，注入：
-    1. 驾驶场景配置（基于车况数据自动分类）
-    2. 记忆上下文（用户档案、偏好、提醒）
-    3. 知识库检索（关键词启发式自动判断）
-    4. 跨会话记忆（RAGFlow Memory）
+    """动态构建 Supervisor 系统提示词（v2.0 预算化 always-on 注入）
+
+    只注入低成本结构化信息（驾驶场景、安全护栏、用户档案/偏好/提醒）；
+    知识库检索与跨会话记忆不再预注入，改由 Supervisor 通过
+    knowledge_agent / recall_memory 工具按需调用（agentic RAG）。
 
     create_agent 的 system_prompt 只接受 str/SystemMessage，不接受 callable；
     需要按对话动态生成提示词时，应使用 dynamic_prompt 中间件：
     它通过 wrap_model_call 在每次模型调用前把返回的字符串设为系统提示，
     对话历史由 create_agent 自动保留，无需在此手动拼接。
     """
-    from app.ragflow.knowledge_service import knowledge_service
-    from app.ragflow.memory_service import memory_service
-
     state = request.state
     user_id = state.get("user_id", settings.DEFAULT_VEHICLE_USER_ID)
-    session_id = state.get("session_id", "")
     messages = state.get("messages", [])
     user_message = ""
     if messages:
@@ -162,18 +156,9 @@ def _build_prompt(request) -> str:
     safety_rules = generate_safety_prompt(scene, scene_config.blocked_tools)
     logger.info(f"[安全护栏] blocked_tools={scene_config.blocked_tools}, safety_prompt_len={len(safety_rules)}")
 
-    # 1. 本地记忆（用户档案、偏好、提醒）
+    # 本地结构化记忆（用户档案、偏好、提醒）—— always-on 注入仅限结构化信息；
+    # 知识库检索与跨会话记忆改由 knowledge_agent / recall_memory 工具按需调用
     context = memory_manager.get_context(user_id, user_message)
-
-    # 2. 知识库检索（基于关键词启发式自动判断）
-    knowledge_context = ""
-    if knowledge_service.should_search_kb(user_message):
-        knowledge_context = knowledge_service.search(user_message)
-
-    # 3. 跨会话共享记忆（RAGFlow Memory）
-    shared_memory = []
-    if memory_service.available and user_message:
-        shared_memory = memory_service.recall(user_message, top_n=3)
 
     return SUPERVISOR_PROMPT.format(
         routing_description=ROUTING_DESCRIPTION,
@@ -182,8 +167,6 @@ def _build_prompt(request) -> str:
         user_profile=context.get("user_profile", {}),
         recalled_preferences=context.get("recalled_preferences", []),
         pending_reminders=context.get("pending_reminders", []),
-        knowledge_context=knowledge_context or "（当前无需知识库检索）",
-        shared_memory=shared_memory or ["（暂无跨会话记忆）"],
     )
 
 
@@ -225,12 +208,14 @@ async def build_supervisor_graph(frontend_tools: list | None = None) -> Compiled
         "knowledge_agent": create_knowledge_agent(),
     }
 
-    # 3. 把子Agent 包成 supervisor 可调用的 @tool
+    # 3. 把子Agent 包成 supervisor 可调用的 @tool；recall_memory 为直接工具（无子Agent）
     subagent_tools = build_subagent_tools(agents)
+    subagent_tools.append(recall_memory)
     logger.info(f"[初始化] 子Agent 工具 ({len(subagent_tools)} 个): {[t.name for t in subagent_tools]}")
 
     # 4. 创建 supervisor（前端工具由 CopilotKitMiddleware 注入，无需手动加 stub）
-    #    - dynamic_prompt: 每次模型调用前动态生成系统提示（注入记忆上下文）
+    #    - dynamic_prompt: 每次模型调用前动态生成系统提示（注入结构化记忆上下文）
+    #    - MemoryExtractionMiddleware: 对话结束后把本轮对话入持久化提取队列
     #    - CopilotKitMiddleware: 注入前端工具 select_origin / update_map
     #    create_agent 直接返回已编译图，checkpointer 在此处传入（无需再 .compile()）
     checkpointer = await get_checkpointer()
@@ -238,7 +223,7 @@ async def build_supervisor_graph(frontend_tools: list | None = None) -> Compiled
         model=create_llm(temperature=0.3),
         tools=subagent_tools,
         state_schema=AutoMindState,
-        middleware=[_build_prompt, CopilotKitMiddleware()],
+        middleware=[_build_prompt, MemoryExtractionMiddleware(), CopilotKitMiddleware()],
         checkpointer=checkpointer,
         name="supervisor",
     )

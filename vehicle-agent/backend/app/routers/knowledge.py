@@ -119,6 +119,9 @@ async def search_knowledge(query: str = Form(...), top_k: Optional[int] = None):
     """
     搜索知识库（测试/调试接口）
 
+    v2.0：同时返回结构化 citations（source/score/content）与兼容文本；
+    前端可逐步迁移到按 citations 字段渲染。
+
     Args:
         query: 查询文本
         top_k: 返回结果数量
@@ -126,14 +129,15 @@ async def search_knowledge(query: str = Form(...), top_k: Optional[int] = None):
     try:
         from app.ragflow.knowledge_service import knowledge_service
 
-        result = knowledge_service.search(query, top_k=top_k)
-        if not result:
-            return {"status": "ok", "results": [], "message": "知识库中无相关内容"}
+        structured = knowledge_service.search_structured(query, top_k=top_k)
+        if not structured:
+            return {"status": "ok", "results": [], "citations": [], "message": "知识库中无相关内容"}
 
         return {
             "status": "ok",
             "query": query,
-            "results": result,
+            "results": knowledge_service.format_with_citations(structured),
+            "citations": structured,
         }
     except Exception as e:
         raise HTTPException(status_code=503, detail=f"搜索失败: {e}")
@@ -144,6 +148,7 @@ async def knowledge_status():
     """知识库服务状态"""
     try:
         from app.ragflow.client import ragflow_client
+        from app.ragflow.knowledge_service import knowledge_service
 
         available = ragflow_client.available
         dataset_count = len(knowledge_service.dataset_ids) if available else 0

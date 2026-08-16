@@ -121,39 +121,6 @@ function FoldableAssistantMessage(props: any) {
     );
   }
 
-  // 如果当前消息仍在生成中且有工具调用（如 update_map 正在传输数据），
-  // 隐藏文字内容，显示加载提示
-  if (hasToolCalls && isGenerating && rawContent) {
-    return (
-      <div className="copilotKitMessage copilotKitAssistantMessage">
-        <div className="flex items-center gap-2 text-sm text-slate-300">
-          <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-sky-400 border-t-transparent" />
-          <span>正在查询路况，请稍候...</span>
-        </div>
-      </div>
-    );
-  }
-
-  // 检测以 ROUTE_DATA: 或 POI_DATA: 开头的行（navigation_agent 返回的结构化数据）
-  if (!/^(ROUTE_DATA|POI_DATA):/m.test(rawContent)) {
-    return <DefaultAssistantMessage {...props} />;
-  }
-
-  // 把数据行替换为 <details> 折叠框
-  const processedContent = rawContent.replace(
-    /^(ROUTE_DATA|POI_DATA):.*$/gm,
-    (line) => {
-      const prefix = line.startsWith("ROUTE_DATA") ? "ROUTE_DATA" : "POI_DATA";
-      const label = prefix === "ROUTE_DATA" ? "路线数据" : "POI数据";
-      // 转义 HTML 特殊字符，避免破坏 <pre> 渲染
-      const escaped = line
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;");
-      return `<details class="route-data-fold"><summary>📊 ${label}（点击展开）</summary><pre>${escaped}</pre></details>`;
-    },
-  );
-
   return (
     <DefaultAssistantMessage
       {...props}
@@ -173,6 +140,36 @@ function AppLayout() {
   const [currentSessionId, setCurrentSessionId] = useState("default");
   const [showKnowledgeImport, setShowKnowledgeImport] = useState(false);
   const [sessionPanelOpen, setSessionPanelOpen] = useState(false);
+  const [chatWidth, setChatWidth] = useState(() => {
+    const saved = Number(localStorage.getItem("automind_chat_width"));
+    return saved >= 300 ? saved : 380;
+  });
+  const [resizing, setResizing] = useState(false);
+
+  // 拖拽聊天面板左缘调整宽度
+  useEffect(() => {
+    if (!resizing) return;
+    const onMove = (e: MouseEvent) => {
+      const max = Math.max(480, Math.floor(window.innerWidth * 0.7));
+      setChatWidth(Math.min(Math.max(window.innerWidth - e.clientX, 300), max));
+    };
+    const onUp = () => setResizing(false);
+    document.body.style.userSelect = "none";
+    document.body.style.cursor = "col-resize";
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+    return () => {
+      document.body.style.userSelect = "";
+      document.body.style.cursor = "";
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+  }, [resizing]);
+
+  // 宽度持久化（拖拽结束后）
+  useEffect(() => {
+    if (!resizing) localStorage.setItem("automind_chat_width", String(chatWidth));
+  }, [chatWidth, resizing]);
 
   // 从后端获取真实计数（防止 localStorage 被清绕过）
   useEffect(() => {
@@ -474,6 +471,7 @@ function AppLayout() {
   });
 
   return (
+    <>
     <div className="flex h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-blue-950">
       {/* ====== 会话面板（可选） ====== */}
       {sessionPanelOpen && (
@@ -553,7 +551,22 @@ function AppLayout() {
 
       {/* ====== 右侧：可折叠聊天面板 ====== */}
       {chatOpen && (
-        <div className="w-[380px] shrink-0 flex flex-col border-l border-slate-700/40 bg-slate-950/80 backdrop-blur transition-all duration-300 relative">
+        <div
+          style={{ width: chatWidth }}
+          className={`shrink-0 flex flex-col border-l border-slate-700/40 bg-slate-950/80 backdrop-blur relative ${resizing ? "" : "transition-[width] duration-200"}`}
+        >
+          {/* 左缘拖拽把手：自由调整面板宽度，双击恢复默认 */}
+          <div
+            onMouseDown={(e) => {
+              e.preventDefault();
+              setResizing(true);
+            }}
+            onDoubleClick={() => setChatWidth(380)}
+            title="拖拽调整宽度，双击恢复默认"
+            className="absolute left-0 top-0 z-20 h-full w-2 -translate-x-1/2 cursor-col-resize group"
+          >
+            <div className={`mx-auto h-full w-1 rounded-full transition-colors ${resizing ? "bg-sky-400/70" : "bg-transparent group-hover:bg-sky-400/50"}`} />
+          </div>
           <CopilotChat
             AssistantMessage={FoldableAssistantMessage}
             instructions={`你是 AutoMind 车机助手，现在支持知识库检索和跨会话记忆功能。
@@ -612,6 +625,7 @@ function AppLayout() {
 
     {/* ====== 主动推荐通知 ====== */}
     <ProactiveNotification />
+    </>
   );
 }
 

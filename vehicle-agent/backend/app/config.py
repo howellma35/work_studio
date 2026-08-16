@@ -39,6 +39,8 @@ class Settings(BaseSettings):
 
     # ===== 记忆模块配置 =====
     MEMORY_ENABLED: bool = True
+    MEMORY_PROVIDER: str = "ragflow"  # 跨会话记忆提供方：ragflow（默认）/ mem0（预留）
+    MEMORY_RECALL_TOP_N: int = 3  # 记忆召回条数上限（工具按需召回）
     CHROMA_PERSIST_DIR: Path = Path("./data/chroma")
     SQLITE_DB_PATH: str = "./data/memory.db"
     EMBEDDING_API_KEY: str = ""
@@ -61,7 +63,6 @@ class Settings(BaseSettings):
     RAGFLOW_SIMILARITY_THRESHOLD: float = 0.2
     RAGFLOW_VECTOR_SIMILARITY_WEIGHT: float = 0.6
     RAGFLOW_TOP_K: int = 5
-    RAGFLOW_KB_KEYWORDS: str = "保养,胎压,机油,如何,怎么,说明书,故障,维护,里程,油耗,保险,手册,充电,轮胎,空调,保险,驾照"
     RAGFLOW_LLM_ID: str = ""  # RAGFlow tenant 内配置的 LLM model ID
     RAGFLOW_EMBD_ID: str = ""  # RAGFlow tenant 内配置的 Embedding model ID
     RAGFLOW_MEMORY_TYPES: str = "semantic,episodic,procedural"  # 记忆类型

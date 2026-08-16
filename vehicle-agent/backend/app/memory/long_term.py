@@ -73,6 +73,8 @@ class LongTermMemory:
                 model=settings.EMBEDDING_MODEL,
                 api_key=settings.EMBEDDING_API_KEY or settings.LLM_API_KEY,
                 base_url=settings.EMBEDDING_API_BASE,
+                # 百炼不接收 token 数组，必须关闭分块发送，直接发原文字符串
+                check_embedding_ctx_length=False,
             )
             return embeddings.embed_query(text)
         except Exception as e:

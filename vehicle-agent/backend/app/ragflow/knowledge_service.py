@@ -1,6 +1,9 @@
 """
 RAGFlow 知识库服务
 封装知识库检索、文档导入、来源标注格式化
+
+v2.0：不再提供关键词门控（should_search_kb 已移除），
+检索由 Supervisor 通过 knowledge_agent 工具自主决策（agentic RAG）。
 """
 from pathlib import Path
 
@@ -31,19 +34,19 @@ class KnowledgeService:
         else:
             logger.info("知识库服务: 尚无已初始化的知识库")
 
-    def search(self, query: str, top_k: int = None) -> str:
+    def search_structured(self, query: str, top_k: int = None) -> list[dict]:
         """
-        搜索知识库，返回带来源标注的结果文本
+        搜索知识库，返回结构化检索结果（v2.0 结构化来源标注）
 
         Args:
             query: 用户查询
             top_k: 返回结果数量（默认使用配置值）
 
         Returns:
-            格式化的检索结果字符串（含来源标注），空字符串表示无结果
+            [{"content", "source", "score"}] 列表，无结果返回空列表
         """
         if not ragflow_client.available or not self._dataset_ids:
-            return ""
+            return []
 
         top_k = top_k or settings.RAGFLOW_TOP_K
 
@@ -57,16 +60,41 @@ class KnowledgeService:
             )
         except Exception as e:
             logger.warning(f"知识库检索失败: {e}")
+            return []
+
+        structured = []
+        for r in results or []:
+            content = r.get("content", "").strip()
+            # 截取内容前200字避免过长
+            if len(content) > 200:
+                content = content[:200] + "..."
+            structured.append({
+                "content": content,
+                "source": r.get("document_name", "未知来源"),
+                "score": round(float(r.get("similarity", 0) or 0), 4),
+            })
+        return structured
+
+    def search(self, query: str, top_k: int = None) -> str:
+        """
+        搜索知识库，返回带来源标注的结果文本
+
+        Args:
+            query: 用户查询
+            top_k: 返回结果数量（默认使用配置值）
+
+        Returns:
+            格式化的检索结果字符串（含来源标注），空字符串表示无结果
+        """
+        structured = self.search_structured(query, top_k=top_k)
+        if not structured:
             return ""
 
-        if not results:
-            return ""
-
-        return self.format_with_citations(results)
+        return self.format_with_citations(structured)
 
     def format_with_citations(self, results: list[dict]) -> str:
         """
-        将检索结果格式化为带来源标注的文本
+        将结构化检索结果格式化为带来源标注的文本
 
         格式:
         查询结果（来自知识库）：
@@ -75,43 +103,12 @@ class KnowledgeService:
         """
         lines = ["查询结果（来自知识库）："]
         for i, r in enumerate(results, 1):
-            source = r.get("document_name", "未知来源")
-            similarity = r.get("similarity", 0)
+            source = r.get("source", "未知来源")
+            similarity = r.get("score", 0)
             content = r.get("content", "").strip()
-            # 截取内容前200字避免过长
-            if len(content) > 200:
-                content = content[:200] + "..."
             lines.append(f"{i}. [来源: {source} | 相关度: {similarity:.2f}] {content}")
 
         return "\n".join(lines)
-
-    def should_search_kb(self, user_message: str) -> bool:
-        """
-        判断是否需要检索知识库（基于关键词启发式）
-
-        Args:
-            user_message: 用户当前消息
-
-        Returns:
-            True 表示需要检索知识库
-        """
-        if not ragflow_client.available or not self._dataset_ids:
-            return False
-
-        # 关键词启发式匹配
-        keywords = settings.RAGFLOW_KB_KEYWORDS.split(",")
-        for kw in keywords:
-            kw = kw.strip()
-            if kw and kw in user_message:
-                return True
-
-        # 额外模式：问句模式（"xxx是什么"、"怎么xxx"、"xxx多少"）
-        question_patterns = ["是什么", "怎么", "如何", "多少", "哪里", "哪个", "能不能", "可以吗", "有没有"]
-        for pattern in question_patterns:
-            if pattern in user_message:
-                return True
-
-        return False
 
     def import_content(self, dataset_id: str, name: str, content: str) -> str:
         """

@@ -52,7 +52,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* ★ 最新功能：AutoMind 智能车机助手 ★ */}
+      {/* ★ 最新功能：AutoMind 智能车机助手 V2.0 加入知识库检索功能和跨会话记忆功能 ★ */}
       <section className="mb-10">
         <a
           href="/vehicle/"

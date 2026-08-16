@@ -1,15 +1,19 @@
 """
 RAGFlow 跨会话记忆服务
 使用 RAGFlow Memory API 实现跨会话记忆存储和检索
+
+v2.0：实现 BaseMemoryService 抽象接口，由 get_memory_service() 工厂按
+MEMORY_PROVIDER 选择；业务代码不再直接 import 本模块单例。
 """
 from loguru import logger
 
 from app.config import settings
+from app.memory.base import BaseMemoryService
 from app.ragflow.client import ragflow_client
 
 
-class MemoryService:
-    """跨会话记忆服务"""
+class MemoryService(BaseMemoryService):
+    """跨会话记忆服务（RAGFlow Memory 实现）"""
 
     def __init__(self) -> None:
         self._memory_id: str = ""  # 默认记忆空间 ID

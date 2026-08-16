@@ -57,13 +57,14 @@ class RAGFlowClient:
 
         try:
             from ragflow_sdk import RAGFlow
-            base_url = f"{settings.RAGFLOW_BASE_URL}/api/v1"
-            self._client = RAGFlow(api_key=settings.RAGFLOW_API_KEY, base_url=base_url)
+            # 注意：ragflow_sdk 内部会自动拼接 /api/v1（见 ragflow.py: api_url=f"{base_url}/api/{version}"），
+            # 这里传服务器根地址即可，重复拼接会导致 /api/v1/api/v1 404
+            self._client = RAGFlow(api_key=settings.RAGFLOW_API_KEY, base_url=settings.RAGFLOW_BASE_URL)
             # 健康检查：尝试列出 datasets
             datasets = self._client.list_datasets(page=1, page_size=1)
             self._available = True
             self._state = self._load_state()
-            logger.info(f"RAGFlow 连接成功 | base_url={base_url} | datasets={len(datasets)}")
+            logger.info(f"RAGFlow 连接成功 | base_url={settings.RAGFLOW_BASE_URL} | datasets={len(datasets)}")
             return True
         except Exception as e:
             logger.warning(f"RAGFlow 连接失败，知识库功能降级为本地模式: {e}")
@@ -144,6 +145,14 @@ class RAGFlowClient:
         logger.info(f"RAGFlow 文件已上传: dataset={dataset_id}, docs={len(docs)}")
         return [d.id for d in docs]
 
+    def parse_documents(self, dataset_id: str, document_ids: list[str]) -> None:
+        """触发文档解析（切片+向量化）。上传后不调用此方法，文档不会被索引"""
+        datasets = self.client.list_datasets(id=dataset_id)
+        if not datasets:
+            raise ValueError(f"Dataset {dataset_id} 不存在")
+        datasets[0].async_parse_documents(document_ids)
+        logger.info(f"RAGFlow 解析已触发: dataset={dataset_id}, docs={len(document_ids)}（后台异步执行）")
+
     def create_document_from_text(self, dataset_id: str, name: str, content: str) -> str:
         """
         从文本内容直接创建文档（无需上传文件）
@@ -161,10 +170,17 @@ class RAGFlowClient:
             raise ValueError(f"Dataset {dataset_id} 不存在")
         ds = datasets[0]
 
-        docs = ds.create_documents([{"name": name, "content": content}])
+        # 注意：当前版本 SDK 的 DataSet 没有 create_documents 方法，
+        # 只能通过 upload_documents 传 blob 实现内联文本导入；
+        # 文件名带 .md 后缀，RAGFlow 才会按 Markdown 解析
+        doc_name = name if name.endswith(".md") else f"{name}.md"
+        docs = ds.upload_documents([{
+            "display_name": doc_name,
+            "blob": content.encode("utf-8"),
+        }])
 
         if docs and len(docs) > 0:
-            logger.info(f"RAGFlow 内联文档已创建: dataset={dataset_id}, name={name}, id={docs[0].id}")
+            logger.info(f"RAGFlow 内联文档已创建: dataset={dataset_id}, name={doc_name}, id={docs[0].id}")
             return docs[0].id
         raise Exception("RAGFlow 文档创建返回空结果")
 
@@ -195,6 +211,9 @@ class RAGFlowClient:
             top_k=top_k,
             similarity_threshold=similarity_threshold,
             vector_similarity_weight=vector_similarity_weight,
+            # 必须显式开启：当前 RAGFlow 版本 keyword=False 时检索恒返 0 条（实测），
+            # keyword=True 后关键词与向量两路均正常
+            keyword=True,
         )
 
         results = []
@@ -289,15 +308,20 @@ class RAGFlowClient:
         Returns:
             记忆搜索结果列表
         """
-        results = self.client.search_message(
-            query=query,
-            memory_id=memory_id,
-            agent_id=agent_id,
-            session_id=session_id,
-            similarity_threshold=similarity_threshold,
-            keywords_similarity_weight=keywords_similarity_weight,
-            top_n=top_n,
-        )
+        # SDK 对显式传入的参数做运行时类型检查，None 会报 type hint 错误，
+        # 所以可选参数只在非 None 时才传
+        kwargs = {
+            "query": query,
+            "memory_id": memory_id,
+            "similarity_threshold": similarity_threshold,
+            "keywords_similarity_weight": keywords_similarity_weight,
+            "top_n": top_n,
+        }
+        if agent_id is not None:
+            kwargs["agent_id"] = agent_id
+        if session_id is not None:
+            kwargs["session_id"] = session_id
+        results = self.client.search_message(**kwargs)
         logger.debug(f"RAGFlow 记忆搜索: query={query[:50]}, 命中 {len(results)} 条")
         return results
 
@@ -309,12 +333,12 @@ class RAGFlowClient:
         limit: int = 10,
     ) -> list[dict]:
         """获取最近记忆消息"""
-        return self.client.get_recent_messages(
-            memory_id=memory_id,
-            agent_id=agent_id,
-            session_id=session_id,
-            limit=limit,
-        )
+        kwargs = {"memory_id": memory_id, "limit": limit}
+        if agent_id is not None:
+            kwargs["agent_id"] = agent_id
+        if session_id is not None:
+            kwargs["session_id"] = session_id
+        return self.client.get_recent_messages(**kwargs)
 
 
 # 全局单例

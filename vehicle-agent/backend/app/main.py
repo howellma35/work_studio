@@ -22,6 +22,7 @@ from loguru import logger
 
 from app.config import settings
 from app.graph.supervisor import get_graph
+from app.memory.manager import memory_manager
 from app.utils.observability import get_langfuse_handler, setup_observability
 
 
@@ -113,14 +114,14 @@ async def lifespan(app: FastAPI):
     ragflow_ok = False
     if settings.ragflow_enabled:
         try:
+            from app.memory.base import get_memory_service
             from app.ragflow.client import ragflow_client
             from app.ragflow.knowledge_service import knowledge_service
-            from app.ragflow.memory_service import memory_service
 
             ragflow_ok = ragflow_client.init()
             if ragflow_ok:
                 knowledge_service.init()
-                memory_service.init()
+                get_memory_service().init()
                 logger.info("RAGFlow 知识库与记忆模块初始化成功")
 
                 # 初始化模拟知识数据（仅首次）
@@ -136,6 +137,10 @@ async def lifespan(app: FastAPI):
 
     # 通知 MemoryManager RAGFlow 可用状态
     memory_manager.set_ragflow_available(ragflow_ok)
+
+    # 启动记忆提取持久化队列 worker（对话后置钩子落库的任务在此异步消费）
+    from app.services.extraction_queue import extraction_worker
+    await extraction_worker.start()
 
     # 预构建 Supervisor 图（会加载 MCP 工具）
     logger.info("正在构建 LangGraph Supervisor 图...")
@@ -180,7 +185,8 @@ async def lifespan(app: FastAPI):
 
     yield
 
-    # 关闭持久化 checkpointer
+    # 停止记忆提取队列 worker，并关闭持久化 checkpointer
+    await extraction_worker.stop()
     from app.graph.supervisor import close_checkpointer
     await close_checkpointer()
 
@@ -360,6 +366,9 @@ async def agent_info():
             {"name": "weather_agent", "desc": "天气助手", "tools": ["get_weather", "get_forecast"]},
             {"name": "reminder_agent", "desc": "智能提醒助手", "tools": ["create_reminder", "list_reminders", "save_user_preference"]},
             {"name": "knowledge_agent", "desc": "知识库助手", "tools": ["search_knowledge", "import_knowledge", "list_knowledge_bases"]},
+        ],
+        "direct_tools": [
+            {"name": "recall_memory", "desc": "跨会话记忆召回（agentic RAG，按需调用）"},
         ],
         "driving_scenes": all_scenes,
         "modules": {

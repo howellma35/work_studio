@@ -6,7 +6,7 @@ A2 架构下，supervisor 是单一 ReAct Agent，通过调用子Agent @tool 完
 """
 
 # Agent 名称（供参考）
-AGENT_NAMES = ["navigation_agent", "media_agent", "vehicle_agent", "weather_agent", "reminder_agent", "knowledge_agent"]
+AGENT_NAMES = ["navigation_agent", "media_agent", "vehicle_agent", "weather_agent", "reminder_agent", "knowledge_agent", "recall_memory"]
 
 # 路由描述，注入 Supervisor 提示词
 ROUTING_DESCRIPTION = """\
@@ -34,9 +34,13 @@ ROUTING_DESCRIPTION = """\
    示例："提醒我下午3点开会"、"我有哪些待办"
 
 6. **knowledge_agent** - 知识库助手
-   适用场景：查询车辆知识、保养手册、法规说明、个人档案等需要检索文档的问题
+   适用场景：查询车辆知识、保养手册、法规说明、个人档案等需要检索文档的事实性/文档性问题
    注意：只有当用户问题涉及知识性内容时才调用，操作性问题（导航/音乐/空调控制）不需要检索知识库
-   示例："胎压多少算正常"、"我的保养记录"、"汽车保险什么时候到期"、"怎么查看里程数"
+   示例：“胎压多少算正常”、“我的保养记录”、“汽车保险什么时候到期”、“怎么查看里程数”
+
+7. **recall_memory** - 跨会话记忆召回（直接工具，非子Agent）
+   适用场景：需要用户个性化历史信息（偏好、过往行程、曾提到的计划）
+   示例：“我上次去哪来着”、“按我的习惯推荐”、“我之前说过什么”
 
 路由规则：
 - 根据用户意图调用最合适的子 Agent 工具
