@@ -24,7 +24,7 @@ class Settings(BaseSettings):
     # ===== LLM 配置（百炼平台 OpenAI 兼容接口）=====
     LLM_API_KEY: str = ""
     LLM_API_BASE: str = "https://dashscope.aliyuncs.com/compatible-mode/v1"
-    LLM_MODEL: str = "deepseek-v3"
+    LLM_MODEL: str = "deepseek-v4-flash"
 
     # ===== MCP Server 配置 =====
     MCP_TRANSPORT: str = "stdio"
